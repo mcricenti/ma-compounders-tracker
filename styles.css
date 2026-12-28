@@ -678,6 +678,9 @@ select {
   max-width: 11rem;
 }
 .val-cell.empty {
+  padding: 0;
+  border: 0;
+  text-align: left;
   color: var(--muted);
   font-family: var(--mono);
   font-size: 0.78rem;

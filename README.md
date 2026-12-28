@@ -70,15 +70,22 @@ Then refresh the site. User ranks/developments stay in the browser until reset.
 
 ## Valuation %
 
-Each company shows where its market multiple sits vs roughly the last ten years of its own history:
+Each company shows where its market multiple sits in its own history:
 
-- **0%** = at the low end of the range (cheaper)
-- **100%** = at the high end (richer)
+- **0%** = the lowest in the range (cheaper)
+- **100%** = the highest in the range (richer)
 
 Market multiple by type:
 
-- Most serial acquirers / industrials / software → **EV/EBITDA** (spot); the 0–100% bar uses EV/EBITDA when history is long enough, otherwise trailing **P/E** for the ~10y range
-- Banks → **P/TBV** (or P/B / P/E if tangible book history is thin)
+- Most serial acquirers / industrials / software → **EV/EBITDA**, or **P/E** when its history is longer
+- Banks → **P/TBV**, or P/E if there is no tangible book history
+
+Rules the script follows, so that like is compared with like:
+
+- Today's multiple is the last point of the same series that makes up the history: same EPS definition, share count basis and currency.
+- Splits are corrected on both sides, and prices are not adjusted for dividends.
+- The page shows how many years the range really covers. Yahoo has about four years for EV/EBITDA and P/TBV.
+- If earnings are negative or close to zero (a multiple above 100), there is no percentage.
 
 Refresh data with:
 
@@ -86,7 +93,11 @@ Refresh data with:
 python scripts/fetch_valuations.py
 ```
 
-Writes `data/valuations.json` (Yahoo Finance via `yfinance`).
+Writes `data/valuations.json` (Yahoo Finance via `yfinance`). It leaves the file alone if fewer than half the companies come back.
+
+The ranges from the 2026-11-12 run did not follow these rules, so they were removed on 2026-12-28. They come back with the next refresh.
+
+Tests: `python -m unittest discover tests` (the fetch tests are skipped without `pandas`).
 
 ## Changelog
 

@@ -159,21 +159,40 @@ function formatMultiple(v) {
   return n >= 100 ? n.toFixed(0) : n.toFixed(1);
 }
 
+const SHORT_HISTORY_YEARS = 5;
+
+function historyLabel(v) {
+  if (v.years == null) return "history length unknown";
+  return `${v.years} years of history${v.years < SHORT_HISTORY_YEARS ? " (short)" : ""}`;
+}
+
+/** Why there is no percentage, in a few words for the table. */
+function missingValuationLabel(v) {
+  if (!v) return "—";
+  if (v.status === "needs_refresh") return "Range needs a refresh";
+  if (v.status === "not_meaningful") return "Not meaningful";
+  if (v.status === "not_traded") return "No longer traded";
+  if (v.status === "current_only") return "Too little history";
+  return "—";
+}
+
 function renderValuationCell(c, { compact = false } = {}) {
   const v = c.valuation;
   if (!v || v.percentile == null) {
-    return `<div class="val-cell empty" title="No valuation history yet">${
-      v?.spot != null ? `<span class="val-spot">${escapeHtml(v.spotLabel || "")} ${formatMultiple(v.spot)}</span>` : "—"
-    }</div>`;
+    return `<div class="val-cell empty" title="${escapeHtml(v?.why || "No valuation history yet")}">${
+      v?.spot != null ? `<span class="val-spot">${escapeHtml(v.spotLabel || "")} ${formatMultiple(v.spot)}</span><br>` : ""
+    }${escapeHtml(missingValuationLabel(v))}</div>`;
   }
   const tone = valuationTone(v.percentile);
   const spotLabel = v.spotLabel || v.metricLabel || "";
   const rangeLabel = v.rangeMetric || spotLabel;
   const title = [
-    `${spotLabel} spot ${formatMultiple(v.spot ?? v.current)}`,
-    `${rangeLabel} ${formatMultiple(v.low)}–${formatMultiple(v.high)} over ~${v.years ?? "10"}y`,
-    `${v.percentile}% of range (0=cheap, 100=rich)`,
-    v.metricWhy || "",
+    `${rangeLabel} now ${formatMultiple(v.current)}`,
+    `range ${formatMultiple(v.low)}–${formatMultiple(v.high)}`,
+    historyLabel(v),
+    `${v.percentile}% of range (0=lowest, 100=highest)`,
+    v.basis || "",
+    v.asOf ? `as of ${v.asOf}` : "",
   ]
     .filter(Boolean)
     .join(" · ");
@@ -181,13 +200,13 @@ function renderValuationCell(c, { compact = false } = {}) {
     <div class="val-cell ${tone}" title="${escapeHtml(title)}">
       <div class="val-top">
         <span class="val-pct">${v.percentile}%</span>
-        ${compact ? "" : `<span class="val-metric">${escapeHtml(spotLabel)} ${formatMultiple(v.spot ?? v.current)}</span>`}
+        ${compact ? "" : `<span class="val-metric">${escapeHtml(rangeLabel)} ${formatMultiple(v.current)}</span>`}
       </div>
       <div class="val-bar" aria-hidden="true"><span style="width:${v.percentile}%"></span></div>
       ${
         compact
           ? ""
-          : `<div class="val-range">${escapeHtml(rangeLabel)} ${formatMultiple(v.low)}–${formatMultiple(v.high)}</div>`
+          : `<div class="val-range">${formatMultiple(v.low)}–${formatMultiple(v.high)} · ${v.years ?? "?"}y</div>`
       }
     </div>`;
 }
@@ -204,13 +223,17 @@ function renderValuationPanel(c) {
     <div class="val-panel">
       <div class="val-panel-head">
         <div>
-          <h3>Valuation vs ~${v.years ?? 10}y history</h3>
+          <h3>Valuation vs its own history</h3>
           <p class="muted">${escapeHtml(v.metricWhy || "Market multiple vs own history.")}</p>
         </div>
-        <div class="val-spot-lg">
+        ${
+          v.spot != null
+            ? `<div class="val-spot-lg">
           <span class="muted">${escapeHtml(spotLabel)}</span>
-          <strong>${formatMultiple(v.spot ?? v.current)}</strong>
-        </div>
+          <strong>${formatMultiple(v.spot)}</strong>
+        </div>`
+            : ""
+        }
       </div>
       ${
         v.percentile != null
@@ -224,12 +247,12 @@ function renderValuationPanel(c) {
           <span>high ${formatMultiple(v.high)}</span>
         </div>
       </div>
-      ${
-        rangeLabel !== spotLabel && v.spot != null
-          ? `<p class="muted val-note">Spot uses ${escapeHtml(spotLabel)}; the 0–100% bar uses ${escapeHtml(rangeLabel)} because that series has a longer history.</p>`
-          : ""
-      }`
-          : `<p class="muted">Have a spot multiple (${escapeHtml(spotLabel)} ${formatMultiple(v.spot)}) but not enough history for a range.</p>`
+      <p class="muted val-note">${escapeHtml(rangeLabel)} now ${formatMultiple(v.current)}, ${escapeHtml(historyLabel(v))}, as of ${escapeHtml(
+              v.asOf || "an unknown date"
+            )}. ${escapeHtml(v.basis || "")}</p>`
+          : `<p class="muted">${escapeHtml(v.why || "Not enough history for a range.")}${
+              v.spot != null && v.asOf ? ` The ${escapeHtml(spotLabel)} shown is from ${escapeHtml(v.asOf)}.` : ""
+            }</p>`
       }
     </div>`;
 }
@@ -530,7 +553,7 @@ function renderRankings() {
       <div class="section-head">
         <div>
           <h2>Your ranking</h2>
-          <p>Drag rows or edit rank #. Scores are weighted pillar totals (0–100). Valuation % is where the market multiple sits vs ~10y history (0=cheap, 100=rich). Click a row for details.</p>
+          <p>Drag rows or edit rank #. Scores are weighted pillar totals (0–100). Valuation % is where the market multiple sits in its own history (0=cheap, 100=rich); the years shown are how much history that covers. Click a row for details.</p>
         </div>
         <div class="controls">
           <label>
@@ -607,7 +630,7 @@ function renderCompanyTable(list, { showCountry, draggable }) {
           ${showCountry ? "<th>Country</th>" : ""}
           <th>Industry</th>
           <th>Score</th>
-          <th title="0% = low end of ~10y multiple range; 100% = high end">Valuation</th>
+          <th title="0% = lowest in its own history; 100% = highest">Valuation</th>
           <th>Tier</th>
           <th>IBKR</th>
         </tr>
