@@ -1,4 +1,7 @@
-const STORAGE_RANKS = "ma-compounders-user-ranks-v1";
+import { applyPins, defaultOrder, moveTo, pinsFromOldSave } from "./ranks.js";
+
+const STORAGE_OLD_RANKS = "ma-compounders-user-ranks-v1"; // every rank, saved on first visit; read once, never changed
+const STORAGE_PINS = "ma-compounders-user-ranks-v2"; // only the companies you moved
 const STORAGE_DEVS = "ma-compounders-user-devs-v1";
 
 const PILLAR_LABELS = {
@@ -14,6 +17,7 @@ const PILLAR_LABELS = {
 const state = {
   framework: null,
   companies: [],
+  pins: {},
   valuations: {},
   valuationNotes: "",
   valuationUpdated: null,
@@ -38,7 +42,6 @@ async function loadData() {
   state.valuations = valuationData.valuations || {};
   state.valuationNotes = valuationData.notes || "";
   state.valuationUpdated = valuationData.updated || null;
-  const userRanks = readJson(STORAGE_RANKS, {});
   const userDevs = readJson(STORAGE_DEVS, {});
   state.companies = companyData.companies.map((c) => {
     const weighted = weightedScore(c.scores, framework.pillars);
@@ -46,12 +49,26 @@ async function loadData() {
       ...c,
       weighted,
       valuation: state.valuations[c.id] || null,
-      userRank: userRanks[c.id] ?? c.rank,
+      userRank: null,
       userDevelopments: userDevs[c.id] ?? [],
     };
   });
   state.latestAdded = state.companies.map((c) => c.added || "").sort().pop() || null;
-  normalizeUserRanks();
+  state.pins = await loadPins();
+  rankCompanies();
+}
+
+async function loadPins() {
+  const saved = readJson(STORAGE_PINS, null);
+  if (saved) return saved;
+  const old = readJson(STORAGE_OLD_RANKS, null);
+  if (!old) return {};
+  const history = await fetch("./data/old-default-ranks.json").then((r) => (r.ok ? r.json() : null)).catch(() => null);
+  if (!history) return {}; // nothing saved, so the next visit tries again
+  const versions = history.versions.map((ids) => ids.map((id) => ({ id, name: history.names[id] })));
+  const pins = pinsFromOldSave(old, versions);
+  writeJson(STORAGE_PINS, pins);
+  return pins;
 }
 
 function readJson(key, fallback) {
@@ -81,6 +98,17 @@ function isNew(c) {
   return Boolean(c.added) && c.added === state.latestAdded;
 }
 
+function listingBadge(c) {
+  if (!c.listing) return "";
+  return `<span class="listing-badge" title="${escapeHtml(c.listing.note)}">${escapeHtml(c.listing.status)}</span>`;
+}
+
+function sourceLink(url) {
+  if (!/^https:\/\/[^\s"<>]+$/.test(url || "")) return "";
+  const host = new URL(url).hostname.replace(/^www\./, "");
+  return ` <a class="dev-source" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(host)}</a>`;
+}
+
 function tierClass(label) {
   const l = label.toLowerCase();
   if (l.includes("elite")) return "elite";
@@ -89,20 +117,23 @@ function tierClass(label) {
   return "spec";
 }
 
-function normalizeUserRanks() {
-  const ordered = [...state.companies].sort((a, b) => a.userRank - b.userRank || a.name.localeCompare(b.name));
-  ordered.forEach((c, i) => {
-    c.userRank = i + 1;
+function rankCompanies() {
+  const order = applyPins(defaultOrder(state.companies, state.framework.ranking?.basis), state.pins);
+  const position = new Map(order.map((id, i) => [id, i + 1]));
+  state.companies.forEach((c) => {
+    c.userRank = position.get(c.id);
+    c.pinned = c.id in state.pins;
   });
-  persistRanks();
 }
 
-function persistRanks() {
-  const map = {};
-  state.companies.forEach((c) => {
-    map[c.id] = c.userRank;
-  });
-  writeJson(STORAGE_RANKS, map);
+function savePins(pins) {
+  state.pins = pins;
+  writeJson(STORAGE_PINS, pins);
+  rankCompanies();
+}
+
+function orderOnScreen() {
+  return [...state.companies].sort((a, b) => a.userRank - b.userRank).map((c) => c.id);
 }
 
 function persistDevs() {
@@ -351,6 +382,7 @@ function emergingTable(list, showCountry) {
             <td class="name-cell">
               <strong>${escapeHtml(c.name)}</strong>
               <span class="ticker">${escapeHtml(c.ticker)}</span>
+              ${listingBadge(c)}
               <div class="muted">${escapeHtml(c.model)}</div>
             </td>
             <td>${escapeHtml(showCountry ? c.country : c.industry)}${showCountry ? `<div class="muted">${escapeHtml(c.industry)}</div>` : ""}</td>
@@ -620,11 +652,13 @@ function renderCompanyTable(list, { showCountry, draggable }) {
           <tr data-id="${c.id}" ${draggable ? 'draggable="true"' : ""}>
             <td>
               ${draggable ? '<span class="drag-handle" title="Drag to re-rank">⋮⋮</span>' : ""}
-              <input class="rank-input" type="number" min="1" max="${state.companies.length}" value="${c.userRank}" data-rank-for="${c.id}" onclick="event.stopPropagation()" />
+              <input class="rank-input" type="number" min="1" max="${state.companies.length}" value="${c.userRank}" data-rank-for="${c.id}" aria-label="Rank of ${escapeHtml(c.name)}" onclick="event.stopPropagation()" />
+              ${c.pinned ? `<button type="button" class="unpin" data-unpin="${c.id}" title="You set this rank. Click to go back to the default.">yours ×</button>` : ""}
             </td>
             <td class="name-cell">
               <strong>${escapeHtml(c.name)}</strong>
               <span class="ticker">${escapeHtml(c.ticker)}</span>
+              ${listingBadge(c)}
               ${isNew(c) ? '<span class="new-badge" title="Added ' + escapeHtml(c.added) + '">New</span>' : ""}
               <div class="muted">${escapeHtml(c.model)}</div>
             </td>
@@ -676,9 +710,16 @@ function bindTableEvents() {
     });
   });
 
+  document.querySelectorAll(".unpin").forEach((button) => {
+    button.addEventListener("click", () => {
+      unpin(button.dataset.unpin);
+      render();
+    });
+  });
+
   document.querySelectorAll(".company-table tbody tr").forEach((row) => {
     row.addEventListener("click", (e) => {
-      if (e.target.closest(".rank-input") || e.target.closest(".drag-handle")) return;
+      if (e.target.closest(".rank-input, .drag-handle, .unpin")) return;
       openCompany(row.dataset.id);
     });
 
@@ -705,30 +746,17 @@ function bindTableEvents() {
 }
 
 function setRank(id, desired) {
-  const company = state.companies.find((c) => c.id === id);
-  if (!company) return;
-  const target = Math.max(1, Math.min(state.companies.length, Math.round(desired)));
-  const others = state.companies
-    .filter((c) => c.id !== id)
-    .sort((a, b) => a.userRank - b.userRank);
-  others.splice(target - 1, 0, company);
-  others.forEach((c, i) => {
-    c.userRank = i + 1;
-  });
-  persistRanks();
+  savePins(moveTo(orderOnScreen(), state.pins, id, desired));
 }
 
 function reorderRanks(fromId, toId) {
-  const ordered = [...state.companies].sort((a, b) => a.userRank - b.userRank);
-  const fromIdx = ordered.findIndex((c) => c.id === fromId);
-  const toIdx = ordered.findIndex((c) => c.id === toId);
-  if (fromIdx < 0 || toIdx < 0) return;
-  const [item] = ordered.splice(fromIdx, 1);
-  ordered.splice(toIdx, 0, item);
-  ordered.forEach((c, i) => {
-    c.userRank = i + 1;
-  });
-  persistRanks();
+  const target = state.companies.find((c) => c.id === toId);
+  if (target) setRank(fromId, target.userRank);
+}
+
+function unpin(id) {
+  const { [id]: _, ...rest } = state.pins;
+  savePins(rest);
 }
 
 function openCompany(id) {
@@ -743,6 +771,11 @@ function openCompany(id) {
     <p class="brand-mark">${escapeHtml(c.country)} · ${escapeHtml(c.industry)}</p>
     <h2>${escapeHtml(c.name)}</h2>
     <p class="ticker">${escapeHtml(c.ticker)} · IBKR: ${escapeHtml(c.ibkr)} · Exchange: ${escapeHtml(c.exchange)}</p>
+    ${
+      c.listing
+        ? `<p class="listing-line">${listingBadge(c)} ${escapeHtml(c.listing.note)}${sourceLink(c.listing.source)}</p>`
+        : ""
+    }
     ${c.ceo ? `<p class="ceo-line"><strong>Capital allocator:</strong> ${escapeHtml(c.ceo)}</p>` : ""}
     <p>${escapeHtml(c.thesis)}</p>
     ${
@@ -787,7 +820,7 @@ function openCompany(id) {
                 (d) => `
         <li>
           <div class="dev-date">${escapeHtml(d.date)}${d.user ? " · you" : ""}</div>
-          <div>${escapeHtml(d.note)}</div>
+          <div>${escapeHtml(d.note)}${sourceLink(d.source)}</div>
         </li>`
               )
               .join("")
@@ -826,11 +859,13 @@ function wireChrome() {
     render();
   });
   document.getElementById("reset-ranks").addEventListener("click", () => {
-    if (!confirm("Reset your ranks to the default first-pass ranking?")) return;
-    state.companies.forEach((c) => {
-      c.userRank = c.rank;
-    });
-    persistRanks();
+    const count = Object.keys(state.pins).length;
+    if (!count) {
+      alert("You haven't moved any companies, so there is nothing to reset.");
+      return;
+    }
+    if (!confirm(`Put the ${count} ${count === 1 ? "company" : "companies"} you moved back in the default order?`)) return;
+    savePins({});
     render();
   });
 }

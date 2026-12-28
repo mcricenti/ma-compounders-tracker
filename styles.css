@@ -783,3 +783,31 @@ select {
   color: var(--ink);
 }
 .val-note { margin: 0.55rem 0 0; font-size: 0.82rem; }
+
+/* Ranks you set, listing changes and source links */
+.unpin {
+  display: block;
+  margin-top: 0.25rem;
+  border: 0;
+  padding: 0;
+  background: none;
+  color: var(--accent-2);
+  font-family: var(--mono);
+  font-size: 0.68rem;
+  cursor: pointer;
+}
+.listing-badge {
+  display: inline-block;
+  margin-left: 0.35rem;
+  padding: 0.05rem 0.4rem;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--spec) 14%, white);
+  color: var(--spec);
+  font-size: 0.68rem;
+  font-weight: 600;
+}
+.listing-line .listing-badge { margin-left: 0; }
+.dev-source {
+  color: var(--accent);
+  font-size: 0.85rem;
+}

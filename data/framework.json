@@ -114,6 +114,10 @@
       ]
     }
   ],
+  "ranking": {
+    "basis": "score",
+    "note": "\"score\" orders every company by its weighted score. \"hand\" uses the older hand-typed order (handRank in companies.json). After changing it, run: python scripts/check_data.py --write-ranks"
+  },
   "scoreGuide": {
     "description": "Initial ranks score each company 1–10 on the seven pillars above, then form a weighted total (0–100). User ranks override defaults and persist in the browser.",
     "tiers": [
