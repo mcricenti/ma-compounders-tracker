@@ -8,3 +8,5 @@ dist/
 .idea/
 __pycache__/
 *.pyc
+# Research notes and copied write-ups stay on your own computer, not in this public repo
+notes/
