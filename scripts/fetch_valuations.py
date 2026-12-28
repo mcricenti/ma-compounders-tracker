@@ -1,24 +1,29 @@
 """
-Fetch market-driven valuation multiples and ~10y range percentiles.
+Fetch market multiples and show where today sits in each company's own range.
 
 Metric rules (what the market typically uses):
-  - banks: P/TBV (else P/B)
-  - serial acquirers / industrials / software: EV/EBITDA
-  - if EV/EBITDA history is too thin for a range, percentile uses trailing P/E
-    over ~10y while still reporting the spot EV/EBITDA
+  - banks: P/TBV, or P/E if there is no tangible book history
+  - everyone else: EV/EBITDA, or P/E when it has a longer history
 
-Percentile: 0 = at historical low of the range metric, 100 = at historical high.
+Like for like: today's multiple is the last point of the same series that makes
+up the history. The old version compared Yahoo's ready-made ratio (reported EPS,
+last year-end book value) with a history built from different figures.
+
+Percentile: 0 = lowest in the range, 100 = highest in the range. `years` is how
+much history the range really covers. The arithmetic is in valuation_math.py.
 """
 from __future__ import annotations
 
 import json
-import math
+import sys
 import time
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import pandas as pd
 import yfinance as yf
+
+import valuation_math as vm
 
 ROOT = Path(__file__).resolve().parents[1]
 COMPANIES = ROOT / "data" / "companies.json"
@@ -26,6 +31,7 @@ OUT = ROOT / "data" / "valuations.json"
 
 YAHOO = {
     "CSU": "CSU.TO",
+    "WCN": "WCN",  # US line: same currency as its accounts
     "FSV": "FSV",
     "TFII": "TFII",
     "CIGI": "CIGI",
@@ -153,378 +159,214 @@ def choose_metric(company: dict) -> dict:
     }
 
 
-def percentile(current: float, low: float, high: float) -> float | None:
-    if current is None or low is None or high is None:
-        return None
-    if high <= low:
-        return 50.0
-    return round(max(0.0, min(100.0, (current - low) / (high - low) * 100.0)), 1)
+METHOD = 2  # raise this when stored percentages can no longer be compared
+MINOR_UNITS = {"GBp": "GBP", "GBX": "GBP", "ILA": "ILS", "ZAc": "ZAR"}
 
 
-def series_stats(values: list[float]) -> dict | None:
-    vals = [v for v in values if v is not None and math.isfinite(v) and v > 0]
-    if len(vals) < 4:
-        return None
-    ordered = sorted(vals)
+def _day(ts) -> date:
+    return pd.Timestamp(ts).date()
+
+
+def _points(series) -> vm.Series:
+    return vm.clean((_day(d), v) for d, v in series.dropna().items())
+
+
+def _statement(frames: list, keys: list[str]) -> list[vm.Series]:
+    """One series per frame, all from the same line item so definitions never mix."""
+    frames = [f for f in frames if f is not None and not f.empty]
+    if not frames:
+        return []
+    key = next((k for k in keys if all(k in f.index for f in frames)), None)
+    key = key or next((k for k in keys if any(k in f.index for f in frames)), None)
+    return [_points(f.loc[key].astype(float)) for f in frames if key in f.index] if key else []
+
+
+def _merged(frames: list, keys: list[str]) -> vm.Series:
+    """Balance-sheet item from quarterly and yearly statements together."""
+    return vm.clean(p for s in reversed(_statement(frames, keys)) for p in s)
+
+
+def _trailing(quarterly, yearly, keys: list[str], splits: vm.Series = ()) -> vm.Series:
+    """Trailing twelve months from interim statements, filled in with full years."""
+    frames = [f for f in (quarterly, yearly) if f is not None and not f.empty]
+    parts = _statement(frames, keys)
+    if not parts:
+        return []
+    if splits:
+        parts = [vm.align_splits(p, splits, "per_share")[0] for p in parts]
+    if len(parts) == 2:
+        return vm.clean([*parts[1], *vm.trailing_12m(parts[0])])
+    return parts[0] if frames[0] is yearly else vm.trailing_12m(parts[0])
+
+
+def _month_end_prices(ticker: yf.Ticker) -> vm.Series:
+    """
+    Closing prices adjusted for splits but not for dividends. Dividend-adjusted
+    prices push old multiples down. Yahoo labels a monthly bar with the first of
+    the month, so move it to the day the close belongs to.
+    """
+    hist = ticker.history(period="10y", interval="1mo", auto_adjust=False)
+    if hist is None or hist.empty:
+        return []
+    today = datetime.now(timezone.utc).date()
+    out = []
+    for ts, close in hist["Close"].dropna().items():
+        first = _day(ts).replace(day=1)
+        month_end = (first + timedelta(days=32)).replace(day=1) - timedelta(days=1)
+        out.append((min(month_end, today), float(close)))
+    return vm.clean(out)
+
+
+def _price_in(prices: vm.Series, quote: str, target: str) -> vm.Series:
+    """Prices in the currency the accounts are kept in."""
+    major = MINOR_UNITS.get(quote, quote)
+    if major != quote:
+        prices = [(d, v / 100) for d, v in prices]
+    if major == target:
+        return prices
+    rates = _month_end_prices(yf.Ticker(f"{major}{target}=X"))
+    return vm.convert(prices, rates)
+
+
+def load_inputs(ticker: yf.Ticker) -> dict:
+    info = ticker.info or {}
+    quote = info.get("currency") or ""
+    accounts = info.get("financialCurrency") or MINOR_UNITS.get(quote, quote)
+    raw = _month_end_prices(ticker)
+    splits = _points(ticker.splits) if ticker.splits is not None and len(ticker.splits) else []
+    q_bs, a_bs = ticker.quarterly_balance_sheet, ticker.balance_sheet
+    shares, fixed = vm.align_splits(
+        _merged([q_bs, a_bs], ["Ordinary Shares Number", "Share Issued"]), splits, "shares"
+    )
+    # Dual share classes and depositary receipts: the filed share count may not fit this price.
+    major = raw[-1][1] / (100 if quote in MINOR_UNITS else 1) if raw else 0
+    cap = info.get("marketCap") or 0
+    count_fits = not cap or not shares or 0.5 <= major * shares[-1][1] / cap <= 2
     return {
-        "low": round(ordered[0], 2),
-        "high": round(ordered[-1], 2),
-        "median": round(ordered[len(ordered) // 2], 2),
-        "n": len(vals),
+        "count_fits": count_fits, "has_ev_ebitda": bool(info.get("enterpriseToEbitda")),
+        "quote": quote, "accounts": accounts, "splits": splits, "split_fixes": fixed,
+        "prices": _price_in(raw, quote, accounts), "shares": shares, "q_bs": q_bs, "a_bs": a_bs,
+        "q_is": ticker.quarterly_income_stmt, "a_is": ticker.income_stmt,
     }
 
 
-def _naive(idx) -> pd.DatetimeIndex:
-    if getattr(idx, "tz", None) is not None:
-        return idx.tz_localize(None)
-    return idx
+def _unavailable(metric: str, why: str) -> dict:
+    return {**vm.summarise([], metric), "why": why, "basis": None}
 
 
-def _stmt_series(frames: list[pd.DataFrame], keys: list[str]) -> pd.Series:
-    pieces = []
-    for df in frames:
-        if df is None or df.empty:
-            continue
-        for key in keys:
-            if key in df.index:
-                s = df.loc[key].dropna().astype(float)
-                s.index = pd.to_datetime(s.index).tz_localize(None)
-                pieces.append(s)
-                break
-    if not pieces:
-        return pd.Series(dtype=float)
-    out = pd.concat(pieces).groupby(level=0).last().sort_index()
-    return out
+def ev_ebitda(x: dict) -> dict:
+    if not x["count_fits"]:
+        return _unavailable("EV/EBITDA", "The filed share count does not match this share class.")
+    if not x["has_ev_ebitda"]:  # Yahoo leaves it out for insurers, brokers and conglomerates
+        return _unavailable("EV/EBITDA", "EV/EBITDA does not apply to this company.")
+    bs = [x["q_bs"], x["a_bs"]]
+    debt = _merged(bs, ["Total Debt"])
+    cash = dict(_merged(bs, ["Cash Cash Equivalents And Short Term Investments", "Cash And Cash Equivalents"]))
+    net_debt = [(d, v - cash[d]) for d, v in debt if d in cash] or _merged(bs, ["Net Debt"])
+    ebitda = _trailing(x["q_is"], x["a_is"], ["EBITDA", "Normalized EBITDA"])
+    series = vm.ev_ebitda_series(x["prices"], x["shares"], net_debt, ebitda)
+    return {**vm.summarise(series, "EV/EBITDA"), "basis": "Trailing 12-month EBITDA, latest net debt and share count"}
 
 
-def _price_scale(info: dict) -> float:
-    """Yahoo quotes some UK names in pence (GBp) while statements are in pounds."""
-    cur = (info or {}).get("currency") or ""
-    if cur in ("GBp", "ILA", "ZAc"):
-        return 0.01
-    return 1.0
+def p_tbv(x: dict) -> dict:
+    if not x["count_fits"]:
+        return _unavailable("P/TBV", "The filed share count does not match this share class.")
+    bs = [x["q_bs"], x["a_bs"]]
+    book = _merged(bs, ["Tangible Book Value"])
+    if not book:
+        preferred = dict(_merged(bs, ["Preferred Stock Equity", "Preferred Stock"]))
+        book = [(d, v - preferred.get(d, 0.0)) for d, v in _merged(bs, ["Net Tangible Assets"])]
+    series = vm.ratio_series(x["prices"], vm.per_share(book, x["shares"]))
+    return {**vm.summarise(series, "P/TBV"), "basis": "Tangible book and share count from the same balance sheet"}
 
 
-def _month_prices(ticker: yf.Ticker, scale: float = 1.0) -> pd.Series:
-    hist = ticker.history(period="10y", interval="1mo", auto_adjust=True)
-    if hist is None or hist.empty:
-        return pd.Series(dtype=float)
-    hist = hist.copy()
-    hist.index = _naive(hist.index)
-    return (hist["Close"].astype(float) * scale).dropna()
-
-
-def _clean_multiples(values: list[float], spot: float | None = None) -> list[float]:
-    """Drop nonsensical EV/EBITDA or P/E points from unit mismatches."""
-    vals = [v for v in values if v is not None and math.isfinite(v) and v > 0]
-    if len(vals) < 4:
-        return vals
-    ordered = sorted(vals)
-    med = ordered[len(ordered) // 2]
-    hi_cap = max(med * 5, (spot or med) * 5, 80)
-    lo_cap = max(0.2, min(med / 5, (spot or med) / 5 if spot else med / 5))
-    cleaned = [v for v in vals if lo_cap <= v <= hi_cap]
-    return cleaned if len(cleaned) >= 4 else vals
-
-
-def reconstruct_pe_history(ticker: yf.Ticker) -> tuple[list[float], pd.Timestamp | None, pd.Timestamp | None]:
-    try:
-        # Keep price and EPS in the same Yahoo quote units (do not scale GBp here).
-        prices = _month_prices(ticker, scale=1.0)
-        ed = ticker.get_earnings_dates(limit=80)
-    except Exception:
-        return [], None, None
-    if prices.empty or ed is None or ed.empty or "Reported EPS" not in ed.columns:
-        return [], None, None
-
-    eps = ed[["Reported EPS"]].dropna().sort_index()
-    eps.index = _naive(eps.index)
-    out = []
-    first = last = None
-    for dt, price in prices.items():
-        price = float(price)
-        if price <= 0:
-            continue
-        past = eps[eps.index <= dt].tail(4)
-        if len(past) < 4:
-            continue
-        ttm = float(past["Reported EPS"].sum())
-        if ttm <= 0:
-            continue
-        out.append(price / ttm)
-        first = first or dt
-        last = dt
-    return out, first, last
-
-
-def reconstruct_ev_ebitda_history(ticker: yf.Ticker) -> tuple[list[float], pd.Timestamp | None, pd.Timestamp | None]:
-    """Monthly EV/EBITDA using forward-filled TTM EBITDA, shares, and net debt."""
-    try:
-        info = ticker.info or {}
-        scale = _price_scale(info)
-        prices = _month_prices(ticker, scale=scale)
-        q_inc = ticker.quarterly_income_stmt
-        a_inc = ticker.income_stmt
-        q_bs = ticker.quarterly_balance_sheet
-        a_bs = ticker.balance_sheet
-    except Exception:
-        return [], None, None
-    if prices.empty:
-        return [], None, None
-
-    ebitda_q = _stmt_series([q_inc], ["EBITDA", "Normalized EBITDA"])
-    ebitda_a = _stmt_series([a_inc], ["EBITDA", "Normalized EBITDA"])
-
-    ttm_points = {}
-    q_dates = list(ebitda_q.index)
-    for i, d in enumerate(q_dates):
-        window = ebitda_q.iloc[max(0, i - 3) : i + 1]
-        if len(window) >= 4:
-            ttm_points[d] = float(window.sum())
-    for d, v in ebitda_a.items():
-        ttm_points.setdefault(d, float(v))
-    if not ttm_points:
-        return [], None, None
-    ttm = pd.Series(ttm_points).sort_index()
-    ttm = ttm[ttm > 0]
-    if ttm.empty:
-        return [], None, None
-
-    shares = _stmt_series([q_bs, a_bs], ["Ordinary Shares Number", "Share Issued"])
-    net_debt = _stmt_series([q_bs, a_bs], ["Net Debt"])
-    debt = _stmt_series([q_bs, a_bs], ["Total Debt"])
-    cash = _stmt_series(
-        [q_bs, a_bs],
-        ["Cash And Cash Equivalents", "Cash Cash Equivalents And Short Term Investments"],
-    )
-    if net_debt.empty and (not debt.empty or not cash.empty):
-        aligned = pd.concat({"d": debt, "c": cash}, axis=1).sort_index().ffill()
-        net_debt = aligned.get("d", 0).fillna(0) - aligned.get("c", 0).fillna(0)
-
-    fallback_shares = float(info.get("sharesOutstanding") or 0) or None
-    # Derive shares from marketCap / price when Yahoo omits sharesOutstanding (common on LSE)
-    if not fallback_shares:
-        mcap = info.get("marketCap")
-        px = info.get("currentPrice") or info.get("regularMarketPrice")
-        if mcap and px:
-            fallback_shares = float(mcap) / (float(px) * scale)
-
-    out = []
-    first = last = None
-    for dt, price in prices.items():
-        price = float(price)
-        if price <= 0:
-            continue
-        past_ttm = ttm[ttm.index <= dt]
-        if past_ttm.empty:
-            continue
-        e = float(past_ttm.iloc[-1])
-        if e <= 0:
-            continue
-
-        sh = fallback_shares
-        if not shares.empty:
-            past_sh = shares[shares.index <= dt]
-            if not past_sh.empty and float(past_sh.iloc[-1]) > 0:
-                sh = float(past_sh.iloc[-1])
-        if not sh:
-            continue
-
-        nd = 0.0
-        if not net_debt.empty:
-            past_nd = net_debt[net_debt.index <= dt]
-            if not past_nd.empty and math.isfinite(float(past_nd.iloc[-1])):
-                nd = float(past_nd.iloc[-1])
-
-        ev = price * sh + nd
-        if ev <= 0:
-            continue
-        out.append(ev / e)
-        first = first or dt
-        last = dt
-    return out, first, last
-
-
-def reconstruct_ptbv_history(ticker: yf.Ticker) -> tuple[list[float], pd.Timestamp | None, pd.Timestamp | None]:
-    try:
-        info = ticker.info or {}
-        scale = _price_scale(info)
-        prices = _month_prices(ticker, scale=scale)
-        q_bs = ticker.quarterly_balance_sheet
-        a_bs = ticker.balance_sheet
-    except Exception:
-        return [], None, None
-    if prices.empty:
-        return [], None, None
-
-    tbv = _stmt_series([q_bs, a_bs], ["Tangible Book Value", "Net Tangible Assets"])
-    shares = _stmt_series([q_bs, a_bs], ["Ordinary Shares Number", "Share Issued"])
-    if tbv.empty or shares.empty:
-        return [], None, None
-
-    out = []
-    first = last = None
-    for dt, price in prices.items():
-        price = float(price)
-        past_tbv = tbv[tbv.index <= dt]
-        past_sh = shares[shares.index <= dt]
-        if past_tbv.empty or past_sh.empty:
-            continue
-        t = float(past_tbv.iloc[-1])
-        sh = float(past_sh.iloc[-1])
-        if t <= 0 or sh <= 0:
-            continue
-        out.append(price / (t / sh))
-        first = first or dt
-        last = dt
-    return out, first, last
-
-
-def current_multiple(ticker: yf.Ticker, metric_id: str) -> tuple[float | None, str]:
-    info = ticker.info or {}
-    if metric_id == "ev_ebitda":
-        v = info.get("enterpriseToEbitda")
-        if v and v > 0:
-            return float(v), "EV/EBITDA"
-        pe = info.get("trailingPE") or info.get("forwardPE")
-        if pe and pe > 0:
-            return float(pe), "P/E (fallback)"
-        return None, "EV/EBITDA"
-    if metric_id == "p_tbv":
-        price = info.get("currentPrice") or info.get("regularMarketPrice")
-        try:
-            bs = ticker.balance_sheet
-            if bs is not None and not bs.empty and price:
-                col = bs.columns[0]
-                if "Tangible Book Value" in bs.index:
-                    tbv = float(bs.loc["Tangible Book Value", col])
-                    shares = info.get("sharesOutstanding")
-                    if tbv > 0 and shares and shares > 0:
-                        return float(price) / (tbv / float(shares)), "P/TBV"
-        except Exception:
-            pass
-        pb = info.get("priceToBook")
-        if pb and pb > 0:
-            return float(pb), "P/B (proxy)"
-        return None, "P/TBV"
-    pe = info.get("trailingPE") or info.get("forwardPE")
-    return (float(pe), "P/E") if pe and pe > 0 else (None, "P/E")
-
-
-def _years_span(first, last) -> float | None:
-    if first is None or last is None:
-        return None
-    return round(max(0.0, (last - first).days / 365.25), 1)
+def p_e(ticker: yf.Ticker, x: dict) -> dict:
+    """
+    One EPS definition throughout. The earnings calendar (normally adjusted EPS)
+    goes back ten years, so it is used where price and accounts share a currency.
+    Its currency is not stated, so other names use reported EPS from the accounts.
+    """
+    reported = _trailing(x["q_is"], x["a_is"], ["Diluted EPS", "Basic EPS"], x["splits"])
+    if MINOR_UNITS.get(x["quote"], x["quote"]) == x["accounts"]:
+        cal = ticker.get_earnings_dates(limit=80)
+        if cal is not None and not cal.empty and "Reported EPS" in cal.columns:
+            eps, fixed = vm.align_splits(_points(cal["Reported EPS"].astype(float)), x["splits"], "per_share")
+            ttm = vm.trailing_12m(eps)
+            factor = 1.0
+            if ttm and x["quote"] in MINOR_UNITS:
+                factor = vm.pence_factor(ttm[-1][1], reported[-1][1] if reported else None)
+            if ttm and factor:
+                x["split_fixes"] = sorted({*x["split_fixes"], *fixed})
+                series = vm.ratio_series(x["prices"], [(d, v * factor) for d, v in ttm])
+                return {**vm.summarise(series, "P/E"),
+                        "basis": "EPS as announced each quarter, normally adjusted, now and in the history"}
+    series = vm.ratio_series(x["prices"], reported)
+    return {**vm.summarise(series, "P/E"), "basis": "Reported EPS from the accounts, now and in the history"}
 
 
 def fetch_one(company: dict) -> dict:
     metric = choose_metric(company)
     sym = yahoo_symbol(company.get("ticker", ""), company.get("exchange", ""), company.get("ibkr", ""))
-    result = {
-        "id": company["id"],
-        "symbol": sym,
-        "metric": metric["id"],
-        "metricLabel": metric["label"],
-        "metricWhy": metric["why"],
-        "spot": None,
-        "spotLabel": metric["label"],
-        "current": None,
-        "low": None,
-        "high": None,
-        "median": None,
-        "percentile": None,
-        "years": None,
-        "n": 0,
-        "rangeMetric": metric["label"],
-        "asOf": datetime.now(timezone.utc).date().isoformat(),
-        "status": "ok",
+    row = {
+        "id": company["id"], "symbol": sym, "method": METHOD,
+        "metric": metric["id"], "metricLabel": metric["label"], "metricWhy": metric["why"],
+        "spot": None, "spotLabel": metric["label"], "asOf": datetime.now(timezone.utc).date().isoformat(),
     }
+    if (company.get("listing") or {}).get("tradable") is False:
+        return {**row, "status": "not_traded", "why": "No longer listed.", "percentile": None}
     try:
         t = yf.Ticker(sym)
-        spot, spot_label = current_multiple(t, metric["id"])
-        result["spot"] = round(spot, 2) if spot else None
-        result["spotLabel"] = spot_label
-
-        if metric["id"] == "p_tbv":
-            hist, first, last = reconstruct_ptbv_history(t)
-            range_label = "P/TBV"
-            range_current = spot
-            if len(hist) < 12:
-                pe_hist, pe_first, pe_last = reconstruct_pe_history(t)
-                pe_cur = (t.info or {}).get("trailingPE")
-                if len(pe_hist) >= len(hist) and pe_cur and pe_cur > 0:
-                    hist, first, last = pe_hist, pe_first, pe_last
-                    range_label = "P/E"
-                    range_current = float(pe_cur)
-        else:
-            hist, first, last = reconstruct_ev_ebitda_history(t)
-            range_label = "EV/EBITDA"
-            range_current = spot if spot_label == "EV/EBITDA" else None
-            # Prefer ~10y P/E range when EV/EBITDA history is short
-            if len(hist) < 24 or (_years_span(first, last) or 0) < 6:
-                pe_hist, pe_first, pe_last = reconstruct_pe_history(t)
-                pe_cur = (t.info or {}).get("trailingPE") or (t.info or {}).get("forwardPE")
-                if pe_hist and pe_cur and pe_cur > 0 and (
-                    len(pe_hist) > len(hist) or (_years_span(pe_first, pe_last) or 0) > (_years_span(first, last) or 0)
-                ):
-                    hist, first, last = pe_hist, pe_first, pe_last
-                    range_label = "P/E"
-                    range_current = float(pe_cur)
-
-        hist = _clean_multiples(list(hist), spot=range_current)
-        if range_current and range_current > 0:
-            hist = list(hist) + [range_current]
-
-        stats = series_stats(hist)
-        result["rangeMetric"] = range_label
-        result["current"] = round(range_current, 2) if range_current else result["spot"]
-        result["years"] = _years_span(first, last)
-
-        if stats and result["current"]:
-            result.update(
-                {
-                    "low": stats["low"],
-                    "high": stats["high"],
-                    "median": stats["median"],
-                    "n": stats["n"],
-                    "percentile": percentile(result["current"], stats["low"], stats["high"]),
-                }
-            )
-            # Keep displaying the market spot multiple even if range used P/E
-            if result["spot"] is None:
-                result["spot"] = result["current"]
-                result["spotLabel"] = range_label
-        elif result["spot"]:
-            result["status"] = "current_only"
-            result["current"] = result["spot"]
-        else:
-            result["status"] = "no_data"
+        x = load_inputs(t)
+        main = p_tbv(x) if metric["id"] == "p_tbv" else ev_ebitda(x)
+        choice = vm.pick([main, p_e(t, x)], prefer_longer=metric["id"] != "p_tbv")
+        shown = main if main["current"] is not None else choice
+        row.update({k: choice[k] for k in ("current", "low", "high", "median", "percentile", "years", "n", "status", "why", "basis")})
+        row.update(spot=shown["current"], spotLabel=shown["metric"], rangeMetric=choice["metric"],
+                   splitFixes=x["split_fixes"])
+        if x["quote"] and MINOR_UNITS.get(x["quote"], x["quote"]) != x["accounts"]:
+            row["currency"] = f"price converted from {x['quote']} to {x['accounts']}"
     except Exception as e:
-        result["status"] = f"error: {type(e).__name__}: {e}"
-    return result
+        row.update(status="error", why=f"{type(e).__name__}: {e}", percentile=None)
+    return row
+
+
+def merge(new: list[dict], old: dict) -> dict:
+    """If a company fails today, keep its last good row from this same method."""
+    out = {}
+    for r in new:
+        prev = old.get(r["id"]) or {}
+        failed = r["status"] in ("error", "no_data")
+        out[r["id"]] = prev if failed and prev.get("method") == METHOD and prev.get("percentile") is not None else r
+    return out
 
 
 def main():
     companies = json.loads(COMPANIES.read_text(encoding="utf-8"))["companies"]
+    old = json.loads(OUT.read_text(encoding="utf-8")).get("valuations", {}) if OUT.exists() else {}
     rows = []
     for i, c in enumerate(companies, 1):
         print(f"[{i}/{len(companies)}] {c['id']} ({c.get('ticker')}) …", flush=True)
         rows.append(fetch_one(c))
         time.sleep(0.25)
 
+    got = sum(1 for r in rows if r.get("percentile") is not None)
+    if got < len(rows) / 2:
+        sys.exit(f"Only {got}/{len(rows)} companies came back, so {OUT.name} was left as it was. Try again later.")
     payload = {
         "updated": datetime.now(timezone.utc).date().isoformat(),
+        "method": METHOD,
         "notes": (
-            "Valuation % is where the range metric sits vs its own history "
-            "(0% = low end, 100% = high end). Spot multiple is the market-driven "
-            "metric for the business type (EV/EBITDA for most acquirers; P/TBV for banks). "
-            "When EV/EBITDA history is short, the 10y bar uses trailing P/E."
+            "Valuation % is where today's multiple sits in its own range (0% = lowest, 100% = highest). "
+            "Today and the history use the same earnings definition, share count basis and currency. "
+            "`years` is how much history the range covers, often under five for EV/EBITDA and P/TBV."
         ),
-        "valuations": {r["id"]: r for r in rows},
+        "valuations": merge(rows, old),
     }
-    OUT.write_text(json.dumps(payload, indent=2), encoding="utf-8")
-    ok = sum(1 for r in rows if r.get("percentile") is not None)
-    print(f"Wrote {OUT} — {ok}/{len(rows)} with percentiles")
+    OUT.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+    print(f"Wrote {OUT}: {got}/{len(rows)} with a percentage")
+    for r in rows:
+        if r.get("percentile") is None:
+            print(f"  no percentage: {r['id']:8} {r['status']}: {r.get('why')}")
 
 
 if __name__ == "__main__":
