@@ -98,8 +98,10 @@ Rules the script follows, so that like is compared with like:
 
 - Today's multiple is the last point of the same series that makes up the history: same EPS definition, share count basis and currency.
 - Splits are corrected on both sides, and prices are not adjusted for dividends.
-- The page shows how many years the range really covers. Yahoo has about four years for EV/EBITDA and P/TBV.
-- If earnings are negative or close to zero (a multiple above 100), there is no percentage.
+- The page shows how many years of months with a usable multiple the range holds. Yahoo has about four years for EV/EBITDA and P/TBV.
+- If earnings are negative or close to zero (a multiple above 100), there is no percentage. The same goes when over a quarter of the past months were like that.
+- Figures from Yahoo that do not agree with each other (interim against yearly accounts, announced against reported EPS, debt) are left out. If nothing sound remains, the company stays blank with the reason.
+- `data/valuation-holds.json` keeps a company blank until a date, for example after a spin-off or during a rights issue.
 
 Refresh data with:
 
@@ -109,12 +111,13 @@ python scripts/fetch_valuations.py
 
 Writes `data/valuations.json` (Yahoo Finance via `yfinance`). It leaves the file alone if fewer than half the companies come back.
 
-The ranges from the 2026-11-12 run did not follow these rules, so they were removed on 2026-12-28. They come back with the next refresh.
+The ranges from the 2026-11-12 run did not follow these rules. They were replaced on 2026-12-28.
 
 Tests: `python -m unittest discover tests` (the fetch tests are skipped without `pandas`).
 
 ## Changelog
 
+- **2026-12-28** — Valuation % refreshed for 131 of 141 companies. The fetch script now waits when Yahoo sends an empty company summary, catches recent splits and half-year figures it used to miss, and leaves companies blank when Yahoo's figures do not agree.
 - **2026-12-28** — Score and rank now agree: the default order is the weighted score across all segments, and the older hand-typed order is kept in `handRank`. The browser saves only the ranks you set yourself. Corrected or updated 17 companies with dated source links, and added `listing` for takeovers and delistings. New `scripts/check_data.py` and tests.
 - **2026-11-12** — Added valuation % of ~10y range (0=cheap, 100=rich) using market-driven multiples (EV/EBITDA / P/TBV), with refresh script `scripts/fetch_valuations.py`.
 - **2026-11-12** — New **Emerging** segment: 50 smaller or newer acquirers across 15 countries in their own tab (group by country, industry or score), with `emergingLens` in `framework.json`. Each has `segment: "emerging"` and an `emerging` object (`sector`, `size`, `prove`).

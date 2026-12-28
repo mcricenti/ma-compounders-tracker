@@ -97,6 +97,29 @@ class Currency(unittest.TestCase):
         self.assertIsNone(vm.pence_factor(1.41, None))
 
 
+class Trailing(unittest.TestCase):
+    def test_half_years_a_year_apart_are_not_full_years(self):
+        self.assertEqual(vm.trailing_12m([(date(2025, 6, 30), 109.0), (date(2026, 6, 30), 124.0)]), [])
+
+    def test_interim_reports_on_another_basis_are_dropped(self):
+        yearly = [(date(2024, 12, 31), 926.0), (date(2025, 12, 31), 987.0)]
+        rolled, latest = [(date(2026, 9, 30), 652.0)], [(date(2026, 9, 30), 943.0)]
+        self.assertEqual(vm.join_trailing(yearly, rolled, latest), yearly + latest)
+        self.assertEqual(vm.join_trailing(yearly, [(date(2026, 9, 30), 950.0)], latest)[-1][1], 943.0)
+
+    def test_latest_figure_needs_support_when_far_off(self):
+        yearly, latest = [(date(2025, 12, 31), 1600.0)], [(date(2026, 9, 30), 900.0)]
+        self.assertEqual(vm.join_trailing(yearly, [], latest, reference=1540.0), yearly)
+        self.assertEqual(vm.join_trailing(yearly, [], latest, reference=880.0), yearly + latest)
+
+    def test_recent_split_hidden_by_growth(self):
+        eps = quarters(2025, [.63, .81, .93, .97, 1.06, 1.35, .80])
+        fixed, when = vm.recent_splits(eps, [(date(2026, 8, 1), 2.0)], 2.3)
+        self.assertEqual(when, ["2026-08-01"])
+        self.assertAlmostEqual(vm.trailing_12m(fixed)[-1][1], .97 / 2 + 1.06 / 2 + 1.35 / 2 + .80)
+        self.assertEqual(vm.recent_splits(eps, [(date(2026, 8, 1), 2.0)], 4.1)[1], [])
+
+
 class Summary(unittest.TestCase):
     def test_near_zero_earnings_have_no_percentage(self):
         prices = months(2024, [100.0] * 36)
@@ -105,9 +128,20 @@ class Summary(unittest.TestCase):
         self.assertEqual(r["status"], "not_meaningful")
         self.assertIsNone(r["percentile"])
 
-    def test_years_is_the_real_span(self):
+    def test_years_counts_months_with_a_multiple(self):
         r = vm.summarise(months(2023, [10 + i % 5 for i in range(46)]), "EV/EBITDA")
-        self.assertEqual(r["years"], 3.7)
+        self.assertEqual(r["years"], 3.8)
+        gappy = months(2017, [10 + i % 5 for i in range(120)])
+        r = vm.summarise(gappy[:12] + gappy[-15:], "P/E")
+        self.assertEqual(r["years"], 2.2)
+
+    def test_range_that_leaves_out_many_months(self):
+        r = vm.summarise(months(2023, [None] * 14 + [30.0 + i for i in range(35)]), "P/E")
+        self.assertEqual((r["status"], r["percentile"], r["current"]), ("not_meaningful", None, 64.0))
+
+    def test_price_break(self):
+        self.assertTrue(vm.price_break(months(2026, [12.5, 12.9, 3.84])))  # 1-for-3 consolidation half applied
+        self.assertFalse(vm.price_break(months(2020, [100.0, 55.0])))
 
     def test_too_few_months(self):
         r = vm.summarise(months(2026, [10.0] * 6), "P/E")

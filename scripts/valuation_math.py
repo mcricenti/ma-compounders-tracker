@@ -14,6 +14,7 @@ from datetime import date
 # A multiple above this says earnings are close to zero, not that a share is dear.
 MAX_MEANINGFUL = {"P/E": 100.0, "EV/EBITDA": 100.0, "P/TBV": 25.0}
 MIN_POINTS = 12  # months needed before a range means anything
+MAX_LEFT_OUT = 0.25  # share of months without a meaningful multiple before the range misleads
 SHORT_HISTORY_YEARS = 5.0  # below this the page says "short history"
 
 Series = list[tuple[date, float]]
@@ -63,6 +64,8 @@ def trailing_12m(flows: Series) -> Series:
     if not known:
         return []
     usual = max(set(known), key=known.count)
+    if usual == 12:  # half-year reports with one missing in between look yearly
+        return []
     months = [usual] + [m if m == usual else None for m in months[1:]]
     out = []
     for i in range(len(flows)):
@@ -76,6 +79,58 @@ def trailing_12m(flows: Series) -> Series:
         if covered == 12:
             out.append((flows[i][0], total))
     return out
+
+
+def far(a: float, b: float, limit: float) -> bool:
+    return a <= 0 or b <= 0 or max(a / b, b / a) > limit
+
+
+def join_trailing(yearly: Series, rolled: Series, latest: Series, reference: float | None = None) -> Series:
+    """
+    Full years, trailing sums of the interim reports, and the data provider's own
+    latest trailing figure, as one series on one basis.
+
+    Some interim reports leave out part of what the yearly accounts include. Then
+    the sums do not match the yearly level and are not used. The latest figure is
+    dropped if it is far from the last full year and `reference` (a second
+    current figure) sides with the full year.
+    """
+    yearly, rolled, latest = clean(yearly), clean(rolled), clean(latest)
+    if yearly and latest and reference and far(latest[-1][1], yearly[-1][1], 1.5) and reference > 0:
+        last, year = latest[-1][1], yearly[-1][1]
+        if year > 0 and (last <= 0 or abs(math.log(reference / year)) < abs(math.log(reference / last))):
+            latest = []
+    level = clean([*yearly, *latest])
+    for d, v in rolled:
+        near = min(level, key=lambda p: abs((p[0] - d).days), default=None)
+        if near is None:
+            continue
+        gap = abs((near[0] - d).days)
+        if (gap <= 5 and abs(v - near[1]) > 0.1 * abs(near[1])) or (gap <= 300 and v > 0 and near[1] > 0 and far(v, near[1], 1.5)):
+            rolled = []
+            break
+    return clean([*rolled, *level])
+
+
+def recent_splits(per_period: Series, splits: Series, reference: float | None) -> tuple[Series, list[str]]:
+    """
+    Splits inside the last year of reports. Fast growth can hide the jump that
+    align_splits looks for, so use trailing EPS on today's share basis as the
+    judge: correct the older reports only if that brings the sum closer to it.
+    """
+    out, fixed = clean(per_period), []
+    for when, ratio in sorted(clean(splits), reverse=True):
+        total = trailing_12m(out)
+        if not total or not reference or reference <= 0 or total[-1][1] <= 0 or ratio <= 0:
+            break
+        if not (out[-1][0] - when).days < 300 or 0.8 < ratio < 1.25:
+            continue
+        halved = [(d, v / ratio if d < when else v) for d, v in out]
+        after = trailing_12m(halved)[-1][1]
+        if after > 0 and abs(math.log(after / reference)) < abs(math.log(total[-1][1] / reference)):
+            out = halved
+            fixed.append(when.isoformat())
+    return out, fixed
 
 
 def align_splits(series: Series, splits: Series, kind: str) -> tuple[Series, list[str]]:
@@ -103,6 +158,14 @@ def align_splits(series: Series, splits: Series, kind: str) -> tuple[Series, lis
             out = [(d, v * factor if d < when else v) for d, v in out]
             fixed.append(when.isoformat())
     return out, fixed
+
+
+def price_break(prices: Series) -> bool:
+    """
+    True if the latest monthly close is wildly out of line with the one before.
+    That is usually a share split or consolidation that is only half applied.
+    """
+    return len(prices) > 1 and far(prices[-1][1], prices[-2][1], 2.5)
 
 
 def convert(series: Series, rates: Series) -> Series:
@@ -183,16 +246,20 @@ def summarise(series, metric: str) -> dict:
     if not series:
         out["why"] = f"No {metric} history available."
         return out
-    last_date, last = series[-1]
+    last = series[-1][1]
     if last is None or not 0 < last <= cap:
         out["status"] = "not_meaningful"
         out["why"] = f"{metric} is not meaningful right now: the earnings or book value behind it is negative or close to zero."
         return out
     out["current"] = round(last, 2)
-    out["years"] = round((last_date - good[0][0]).days / 365.25, 1)
+    out["years"] = round(len({(d.year, d.month) for d, _ in good}) / 12, 1)  # gaps do not count
     if len(good) < MIN_POINTS:
         out["status"] = "current_only"
         out["why"] = f"Only {len(good)} months of history, too few for a range."
+        return out
+    if 1 - len(good) / len(series) > MAX_LEFT_OUT:
+        out["status"] = "not_meaningful"
+        out["why"] = f"{metric} was not meaningful in {len(series) - len(good)} of {len(series)} months, so a range would mislead."
         return out
     values = sorted(v for _, v in good)
     low, high = values[0], values[-1]

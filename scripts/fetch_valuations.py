@@ -28,6 +28,7 @@ import valuation_math as vm
 ROOT = Path(__file__).resolve().parents[1]
 COMPANIES = ROOT / "data" / "companies.json"
 OUT = ROOT / "data" / "valuations.json"
+HOLDS = ROOT / "data" / "valuation-holds.json"  # companies to leave blank for now, with the reason
 
 YAHOO = {
     "CSU": "CSU.TO",
@@ -159,6 +160,8 @@ def choose_metric(company: dict) -> dict:
     }
 
 
+RETRY_WAITS = (15, 30, 45)  # seconds
+MAX_DEBT_GAP = 0.15  # as a share of enterprise value
 METHOD = 2  # raise this when stored percentages can no longer be compared
 MINOR_UNITS = {"GBp": "GBP", "GBX": "GBP", "ILA": "ILS", "ZAc": "ZAR"}
 
@@ -186,17 +189,21 @@ def _merged(frames: list, keys: list[str]) -> vm.Series:
     return vm.clean(p for s in reversed(_statement(frames, keys)) for p in s)
 
 
-def _trailing(quarterly, yearly, keys: list[str], splits: vm.Series = ()) -> vm.Series:
-    """Trailing twelve months from interim statements, filled in with full years."""
-    frames = [f for f in (quarterly, yearly) if f is not None and not f.empty]
-    parts = _statement(frames, keys)
-    if not parts:
+def _trailing(x: dict, keys: list[str], splits: vm.Series = (), reference: float | None = None) -> vm.Series:
+    """Trailing twelve months: full years, interim reports added up, and Yahoo's latest figure."""
+    frames = [f for f in (x["a_is"], x["q_is"], x["ttm_is"]) if f is not None and not f.empty]
+    key = next((k for k in keys if all(k in f.index for f in frames)), None) if frames else None
+    key = key or next((k for k in keys if any(k in f.index for f in frames)), None)
+    if not key:
         return []
+    yearly, interim, latest = (
+        _points(f.loc[key].astype(float)) if f is not None and not f.empty and key in f.index else []
+        for f in (x["a_is"], x["q_is"], x["ttm_is"])
+    )
     if splits:
-        parts = [vm.align_splits(p, splits, "per_share")[0] for p in parts]
-    if len(parts) == 2:
-        return vm.clean([*parts[1], *vm.trailing_12m(parts[0])])
-    return parts[0] if frames[0] is yearly else vm.trailing_12m(parts[0])
+        yearly = vm.align_splits(yearly, splits, "per_share")[0]
+        interim = vm.align_splits(interim, splits, "per_share")[0]
+    return vm.join_trailing(yearly, vm.trailing_12m(interim), latest[-1:], reference)
 
 
 def _month_end_prices(ticker: yf.Ticker) -> vm.Series:
@@ -228,9 +235,23 @@ def _price_in(prices: vm.Series, quote: str, target: str) -> vm.Series:
     return vm.convert(prices, rates)
 
 
+def _ready(symbol: str) -> yf.Ticker:
+    """
+    A ticker whose summary came through. Yahoo sometimes returns it empty when
+    asked too often. Without it the currency is unknown, so wait and ask again.
+    """
+    for wait in (0, *RETRY_WAITS):
+        if wait:
+            time.sleep(wait)
+        ticker = yf.Ticker(symbol)
+        if (ticker.info or {}).get("currency"):
+            return ticker
+    raise RuntimeError("Yahoo did not send the company summary. Try again later.")
+
+
 def load_inputs(ticker: yf.Ticker) -> dict:
-    info = ticker.info or {}
-    quote = info.get("currency") or ""
+    info = ticker.info
+    quote = info["currency"]
     accounts = info.get("financialCurrency") or MINOR_UNITS.get(quote, quote)
     raw = _month_end_prices(ticker)
     splits = _points(ticker.splits) if ticker.splits is not None and len(ticker.splits) else []
@@ -246,8 +267,27 @@ def load_inputs(ticker: yf.Ticker) -> dict:
         "count_fits": count_fits, "has_ev_ebitda": bool(info.get("enterpriseToEbitda")),
         "quote": quote, "accounts": accounts, "splits": splits, "split_fixes": fixed,
         "prices": _price_in(raw, quote, accounts), "shares": shares, "q_bs": q_bs, "a_bs": a_bs,
-        "q_is": ticker.quarterly_income_stmt, "a_is": ticker.income_stmt,
+        "q_is": ticker.quarterly_income_stmt, "a_is": ticker.income_stmt, "ttm_is": ticker.ttm_income_stmt,
+        "info": info,
     }
+
+
+def _net_debt(x: dict) -> vm.Series:
+    """
+    Debt less cash. Some interim balance sheets carry only part of the debt. If
+    the latest figure is far from Yahoo's current one, use the yearly accounts,
+    and if those are far off too, use nothing.
+    """
+    info = x["info"]
+    now, value = (info.get("totalDebt") or 0) - (info.get("totalCash") or 0), info.get("enterpriseValue") or 0
+    known = info.get("totalDebt") is not None and info.get("totalCash") is not None and value > 0
+    for sheets in ([x["q_bs"], x["a_bs"]], [x["a_bs"]]):
+        debt = _merged(sheets, ["Total Debt"])
+        cash = dict(_merged(sheets, ["Cash Cash Equivalents And Short Term Investments", "Cash And Cash Equivalents"]))
+        series = [(d, v - cash[d]) for d, v in debt if d in cash] or _merged(sheets, ["Net Debt"])
+        if series and (not known or abs(series[-1][1] - now) <= MAX_DEBT_GAP * value):
+            return series
+    return []
 
 
 def _unavailable(metric: str, why: str) -> dict:
@@ -258,13 +298,17 @@ def ev_ebitda(x: dict) -> dict:
     if not x["count_fits"]:
         return _unavailable("EV/EBITDA", "The filed share count does not match this share class.")
     if not x["has_ev_ebitda"]:  # Yahoo leaves it out for insurers, brokers and conglomerates
-        return _unavailable("EV/EBITDA", "EV/EBITDA does not apply to this company.")
-    bs = [x["q_bs"], x["a_bs"]]
-    debt = _merged(bs, ["Total Debt"])
-    cash = dict(_merged(bs, ["Cash Cash Equivalents And Short Term Investments", "Cash And Cash Equivalents"]))
-    net_debt = [(d, v - cash[d]) for d, v in debt if d in cash] or _merged(bs, ["Net Debt"])
-    ebitda = _trailing(x["q_is"], x["a_is"], ["EBITDA", "Normalized EBITDA"])
+        return _unavailable("EV/EBITDA", "Yahoo gives no EV/EBITDA for this company.")
+    net_debt = _net_debt(x)
+    if not net_debt:
+        return _unavailable("EV/EBITDA", "Yahoo's debt figures for this company do not agree with each other.")
+    ebitda = _trailing(x, ["EBITDA", "Normalized EBITDA"], reference=x["info"].get("ebitda"))
     series = vm.ev_ebitda_series(x["prices"], x["shares"], net_debt, ebitda)
+    info, latest = x["info"].get("ebitda"), x["ttm_is"]
+    if ebitda and info and latest is not None and len(latest.columns):
+        behind = (max(_day(d) for d in latest.columns) - ebitda[-1][0]).days
+        if behind > 150 and vm.far(ebitda[-1][1], info, 1.6):
+            return _unavailable("EV/EBITDA", "Newer results are out, but Yahoo does not have their EBITDA yet.")
     return {**vm.summarise(series, "EV/EBITDA"), "basis": "Trailing 12-month EBITDA, latest net debt and share count"}
 
 
@@ -280,28 +324,57 @@ def p_tbv(x: dict) -> dict:
     return {**vm.summarise(series, "P/TBV"), "basis": "Tangible book and share count from the same balance sheet"}
 
 
+def _announced_eps(ticker: yf.Ticker, x: dict, reported: vm.Series) -> vm.Series:
+    """
+    Trailing EPS from the earnings calendar, or nothing if it cannot be trusted:
+    reports missing, last year not complete, far below reported EPS, or far above
+    both reported EPS and what analysts expect next year.
+    """
+    cal = ticker.get_earnings_dates(limit=80)
+    if cal is None or cal.empty or "Reported EPS" not in cal.columns:
+        return []
+    check = reported[-1][1] if reported else None
+    eps = _points(cal["Reported EPS"].astype(float))
+    raw = vm.trailing_12m(eps)
+    factor = vm.pence_factor(raw[-1][1], check) if raw and x["quote"] in MINOR_UNITS else 1.0
+    if not raw or not factor:
+        return []
+    eps = [(d, v * factor) for d, v in eps]
+    eps, late = vm.recent_splits(eps, x["splits"], check)
+    seen = set(late)
+    eps, fixed = vm.align_splits(eps, [s for s in x["splits"] if s[0] < eps[-1][0] - timedelta(days=300)], "per_share")
+    ttm = vm.trailing_12m(eps)
+    stale = (datetime.now(timezone.utc).date() - ttm[-1][0]).days > 200
+    ahead = x["info"].get("forwardEps")
+    if ahead and x["quote"] in MINOR_UNITS:
+        ahead = None  # pence or pounds, not stated
+    low = check and check > 0 and ttm[-1][1] < 0.6 * check
+    high = check and ahead and ahead > 0 and ttm[-1][1] > 1.4 * max(check, ahead)
+    if stale or low or high:
+        return []
+    x["split_fixes"] = sorted({*x["split_fixes"], *seen, *fixed})
+    return ttm
+
+
 def p_e(ticker: yf.Ticker, x: dict) -> dict:
     """
     One EPS definition throughout. The earnings calendar (normally adjusted EPS)
     goes back ten years, so it is used where price and accounts share a currency.
-    Its currency is not stated, so other names use reported EPS from the accounts.
+    Its currency is not stated, so other names use reported EPS from the accounts,
+    and so do companies whose calendar has holes or does not fit the accounts.
     """
-    reported = _trailing(x["q_is"], x["a_is"], ["Diluted EPS", "Basic EPS"], x["splits"])
+    reported = _trailing(x, ["Diluted EPS", "Basic EPS"], x["splits"])
     if MINOR_UNITS.get(x["quote"], x["quote"]) == x["accounts"]:
-        cal = ticker.get_earnings_dates(limit=80)
-        if cal is not None and not cal.empty and "Reported EPS" in cal.columns:
-            eps, fixed = vm.align_splits(_points(cal["Reported EPS"].astype(float)), x["splits"], "per_share")
-            ttm = vm.trailing_12m(eps)
-            factor = 1.0
-            if ttm and x["quote"] in MINOR_UNITS:
-                factor = vm.pence_factor(ttm[-1][1], reported[-1][1] if reported else None)
-            if ttm and factor:
-                x["split_fixes"] = sorted({*x["split_fixes"], *fixed})
-                series = vm.ratio_series(x["prices"], [(d, v * factor) for d, v in ttm])
-                return {**vm.summarise(series, "P/E"),
-                        "basis": "EPS as announced each quarter, normally adjusted, now and in the history"}
+        announced = _announced_eps(ticker, x, reported)
+        if announced:
+            return {**vm.summarise(vm.ratio_series(x["prices"], announced), "P/E"),
+                    "basis": "EPS as announced each quarter, normally adjusted, now and in the history"}
     series = vm.ratio_series(x["prices"], reported)
     return {**vm.summarise(series, "P/E"), "basis": "Reported EPS from the accounts, now and in the history"}
+
+
+def holds() -> dict:
+    return json.loads(HOLDS.read_text(encoding="utf-8"))["holds"] if HOLDS.exists() else {}
 
 
 def fetch_one(company: dict) -> dict:
@@ -314,9 +387,17 @@ def fetch_one(company: dict) -> dict:
     }
     if (company.get("listing") or {}).get("tradable") is False:
         return {**row, "status": "not_traded", "why": "No longer listed.", "percentile": None}
+    hold = holds().get(company["id"])
+    if hold and hold["until"] >= row["asOf"]:
+        return {**row, "status": "on_hold", "why": hold["why"], "percentile": None}
     try:
-        t = yf.Ticker(sym)
+        t = _ready(sym)
         x = load_inputs(t)
+        if t.info.get("regularMarketTime"):  # the day of the last price, not of the run
+            row["asOf"] = datetime.fromtimestamp(t.info["regularMarketTime"], timezone.utc).date().isoformat()
+        if vm.price_break(x["prices"]):
+            return {**row, "status": "on_hold", "percentile": None,
+                    "why": "The last price does not fit the ones before it. A split or share consolidation may be only half applied."}
         main = p_tbv(x) if metric["id"] == "p_tbv" else ev_ebitda(x)
         choice = vm.pick([main, p_e(t, x)], prefer_longer=metric["id"] != "p_tbv")
         shown = main if main["current"] is not None else choice
@@ -335,7 +416,7 @@ def merge(new: list[dict], old: dict) -> dict:
     out = {}
     for r in new:
         prev = old.get(r["id"]) or {}
-        failed = r["status"] in ("error", "no_data")
+        failed = r["status"] in ("error", "no_data")  # a hold is a decision, not a failure
         out[r["id"]] = prev if failed and prev.get("method") == METHOD and prev.get("percentile") is not None else r
     return out
 

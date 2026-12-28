@@ -1,0 +1,13 @@
+{
+  "notes": "Companies whose valuation % is left blank because the figures before and after an event cannot be compared. A hold ends by itself after `until`.",
+  "holds": {
+    "volo": {
+      "why": "Volati handed out Salix Group to its shareholders in June 2026. The price dropped with it, but trailing earnings still include Salix.",
+      "until": "2027-07-31"
+    },
+    "green": {
+      "why": "A large rights issue at SEK 8 a share is under way, so price, share count and earnings per share do not match yet.",
+      "until": "2027-03-31"
+    }
+  }
+}
