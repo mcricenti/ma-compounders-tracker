@@ -117,6 +117,7 @@ Tests: `python -m unittest discover tests` (the fetch tests are skipped without 
 
 ## Changelog
 
+- **2026-12-31** — Updated the Fagron and Lifco entries from company reports, press releases and FDA letters, with dated source links. Scores and ranks are unchanged.
 - **2026-12-28** — Valuation % refreshed for 131 of 141 companies. The fetch script now waits when Yahoo sends an empty company summary, catches recent splits and half-year figures it used to miss, and leaves companies blank when Yahoo's figures do not agree.
 - **2026-12-28** — Score and rank now agree: the default order is the weighted score across all segments, and the older hand-typed order is kept in `handRank`. The browser saves only the ranks you set yourself. Corrected or updated 17 companies with dated source links, and added `listing` for takeovers and delistings. New `scripts/check_data.py` and tests.
 - **2026-11-12** — Added valuation % of ~10y range (0=cheap, 100=rich) using market-driven multiples (EV/EBITDA / P/TBV), with refresh script `scripts/fetch_valuations.py`.

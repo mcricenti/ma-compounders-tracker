@@ -1,6 +1,6 @@
 {
-  "updated": "2026-12-28",
-  "notes": "IBKR-focus tickers (local + common US listings). Scores are a first-pass judgment from public track records, investor discourse (X/letters), and classic serial-acquirer literature — not investment advice. Re-rank in the UI. 2026-12-28: `rank` now follows the weighted score (the older hand-typed order is kept in `handRank`), and 17 entries were corrected or updated with sources. 2026-11-11: added 38 established acquirers screened for proven CEOs and remaining runway; IBKR symbols follow the primary listing and should be confirmed in TWS. 2026-11-12: added a Banks segment (segment = banks) of 14 bank consolidators, each tagged Proven / Steady / Digesting by whether returns improved after their deals. Also 2026-11-12: added an Emerging segment (segment = emerging) of 50 smaller or newer acquirers across industries and countries; size buckets are approximate and each entry states what it still has to prove.",
+  "updated": "2026-12-31",
+  "notes": "IBKR-focus tickers (local + common US listings). Scores are a first-pass judgment from public track records, investor discourse (X/letters), and classic serial-acquirer literature — not investment advice. Re-rank in the UI. 2026-12-31: Fagron and Lifco updated from company reports. 2026-12-28: `rank` now follows the weighted score (the older hand-typed order is kept in `handRank`), and 17 entries were corrected or updated with sources. 2026-11-11: added 38 established acquirers screened for proven CEOs and remaining runway; IBKR symbols follow the primary listing and should be confirmed in TWS. 2026-11-12: added a Banks segment (segment = banks) of 14 bank consolidators, each tagged Proven / Steady / Digesting by whether returns improved after their deals. Also 2026-11-12: added an Emerging segment (segment = emerging) of 50 smaller or newer acquirers across industries and countries; size buckets are approximate and each entry states what it still has to prove.",
   "companies": [
     {
       "id": "csu",
@@ -95,10 +95,14 @@
       "rank": 3,
       "handRank": 5,
       "scores": { "deal_machine": 9, "multiple_arbitrage": 9, "one_plus_one": 8, "runway": 8, "capital_allocation": 9, "incentives_decentralization": 9, "cash_quality": 8 },
-      "thesis": "Poster child of Swedish model: niche leaders, high autonomy, many small deals, dental + demolition + systems. Frequently cited as quality compounder.",
-      "sources": ["Drive LifeCo.pdf", "X: ValueByMarkus, QCompounding, Gielkens"],
+      "ceo": "Per Waldemarson (CEO since February 2019; previously deputy CEO)",
+      "thesis": "Poster child of Swedish model: niche leaders, high autonomy, many small deals, across dental, demolition & tools, environmental technology, transportation products and systems. Frequently cited as quality compounder.",
+      "sources": ["Lifco interim report January-September 2026", "Lifco year-end report 2025", "Lifco press releases", "Drive LifeCo.pdf", "X: ValueByMarkus, QCompounding, Gielkens"],
       "developments": [
-        { "date": "2025", "note": "Investor focus on standards set by leadership; still a reference for newer Swedish acquirers." }
+        { "date": "2026-01-30", "note": "Full year 2025: sales +8.1% to SEK 28.3B, 4.2% organic. EBITA +6.8% at a 22.4% margin. Return on capital employed 20.5%. Consolidated 16 new businesses with about SEK 2.2B of yearly sales.", "source": "https://www.inderes.fi/en/releases/year-end-report-2025-2" },
+        { "date": "2026-10-23", "note": "First nine months of 2026: sales +7.6% to SEK 22.3B, 2.5% organic. EBITA +10.3% at a 22.8% margin. Net debt 1.6x EBITDA. Consolidated 7 businesses with about SEK 670M of yearly sales.", "source": "https://www.finanznachrichten.de/nachrichten-2026-10/69916437-lifco-ab-interim-report-january-september-2026-399.htm" },
+        { "date": "2026-12-04", "note": "Agreed to buy Propipe in the UK (pipeline maintenance products, GBP 13.1M of 2025 sales), days after EG Medical in Italy and EKL in Germany.", "source": "https://storage.mfn.se/9f6e41cf-b484-474c-8ae6-623eccd5d6f8/lifco-acquires-propipe-group-in-the-uk.pdf" },
+        { "date": "2026-12-28", "note": "Agreed to buy a majority of Ravelli, an Italian dental distributor with about EUR 8.0M of 2025 sales. Expected to be consolidated in the first quarter of 2027.", "source": "https://www.inderes.fi/en/releases/lifco-acquires-ravelli-in-italy" }
       ]
     },
     {
@@ -2106,13 +2110,17 @@
       "rank": 60,
       "handRank": 105,
       "scores": { "deal_machine": 8, "multiple_arbitrage": 8, "one_plus_one": 8, "runway": 8, "capital_allocation": 7, "incentives_decentralization": 6, "cash_quality": 7 },
-      "ceo": "Rafael Padilla (CEO since 2018)",
+      "ceo": "Rafael Padilla (CEO since November 2017, first as interim; confirmed February 2018)",
       "added": "2026-11-12",
       "emerging": { "sector": "Healthcare", "size": "Small", "prove": "Regulatory execution at its US sterile-compounding sites." },
       "thesis": "World leader in supplying and preparing personalised (compounded) medicines, buying small local suppliers in a fragmented, regulated niche. Rebuilt under Padilla after a 2015-16 crisis.",
-      "sources": ["Fagron H1 2026 results", "Fagron press releases"],
+      "sources": ["Fagron Q3 2026 trading update", "Fagron H1 2026 results", "Fagron annual reports 2017 and 2025", "Fagron press releases", "FDA warning letters"],
       "developments": [
-        { "date": "2026", "note": "H1 revenue +16% with guidance reiterated; acquisitions in Poland and Hungary completed." }
+        { "date": "2024-12-19", "note": "FDA warning letter for the sterile-compounding site in Wichita, Kansas. Fagron's 2025 annual report says a later inspection confirmed the fixes, with no repeat findings.", "source": "https://www.fda.gov/inspections-compliance-enforcement-and-criminal-investigations/warning-letters/fagron-compounding-services-llc-dba-fagron-sterile-service-698861-12192024" },
+        { "date": "2025-11-24", "note": "Announced Amara (Poland) and Magilab (Hungary), about €26M together. Both have since been completed, Magilab in February 2026.", "source": "https://investors.fagron.com/press-releases/fagron-strengthens-emea-leadership-with-acquisitions-in-poland-and-hungary-and-announces-key-developments-for-its-north-american-business/" },
+        { "date": "2026-05-12", "note": "FDA warning letter for the Boston-area sterile site, over sterile practices and IV bag defects. Fagron had recalled some lots in February and says there is no material impact.", "source": "https://www.fda.gov/inspections-compliance-enforcement-and-criminal-investigations/warning-letters/fagron-bv-724551-05122026" },
+        { "date": "2026-07-30", "note": "First half: revenue +16.0% to €552.5M, but only 3.1% organic as US GLP-1 sales faded. EPS +1.6%. Net debt rose to 2.1x adjusted EBITDA, from 1.2x at the end of 2025.", "source": "https://ml-eu.globenewswire.com/Resource/Download/ceb1a1e7-133c-44ea-8fbe-4bcc788ded49" },
+        { "date": "2026-10-08", "note": "Third quarter: revenue +23.2% to €281.3M, 3.4% organic. North America shrank 2.8% organically, hurt by an industry-wide IV bag recall. 2026 guidance confirmed: revenue of €1,125-1,150M at a 19.5-20.0% adjusted EBITDA margin.", "source": "https://investors.fagron.com/press-releases/regulated-information-inside-information-fagron-delivers-strong-23-2-revenue-growth-in-the-third-quarter-to-e281-3-million-and-confirms-fy-guidance-range/" }
       ]
     },
     {
