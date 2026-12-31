@@ -117,6 +117,7 @@ Tests: `python -m unittest discover tests` (the fetch tests are skipped without 
 
 ## Changelog
 
+- **2026-12-31** — Updated the Judges Scientific and Kelly Partners entries from company reports, exchange announcements, the SEC filing and news reports, with dated source links. Kelly Partners is marked as moving from the ASX to Nasdaq. Scores and ranks are unchanged.
 - **2026-12-31** — Lowered two Fagron scores by one: 1+1>2 from 8 to 7 (North America's margin fell 2.5 points in the first half of 2026, with almost no organic growth) and cash quality from 7 to 6 (free cash flow fell 9.4% in the same half, while net debt rose from 1.2 to 2.1 times adjusted EBITDA). Ranks follow the new score.
 - **2026-12-31** — Updated the Fagron and Lifco entries from company reports, press releases and FDA letters, with dated source links. Scores and ranks are unchanged.
 - **2026-12-28** — Valuation % refreshed for 131 of 141 companies. The fetch script now waits when Yahoo sends an empty company summary, catches recent splits and half-year figures it used to miss, and leaves companies blank when Yahoo's figures do not agree.

@@ -472,6 +472,7 @@
       "name": "Kelly Partners Group",
       "ticker": "KPG",
       "exchange": "ASX",
+      "listing": { "status": "Moving to Nasdaq", "tradable": true, "note": "Still listed on the ASX as KPG. Plans to leave it for Nasdaq, as KPGH, in early 2027. That needs SEC review and Nasdaq approval, and there may be a gap of several days with no trading.", "source": "https://stockwirex.com/asx-stock-news/industrials/kpg-kelly-partners-group-nasdaq-listing-update-december-2026/" },
       "ibkr": "KPG",
       "country": "Australia",
       "industry": "Accounting Services",
@@ -479,12 +480,18 @@
       "rank": 40,
       "handRank": 25,
       "scores": { "deal_machine": 7, "multiple_arbitrage": 9, "one_plus_one": 8, "runway": 8, "capital_allocation": 7, "incentives_decentralization": 9, "cash_quality": 6 },
-      "ceo": "Brett Kelly (founder, Executive Chairman & CEO; owns ~half)",
+      "ceo": "Brett Kelly (founder, Executive Chairman & CEO; a company he controls held about 28% in December 2026)",
       "added": "2026-11-11",
-      "thesis": "Buys 51% of small accounting firms at ~4-5x and leaves partners owning 49% — an explicit Berkshire/Constellation-inspired system. Tens of thousands of target firms across Australia, the US and UK. Small and thinly traded, uses meaningful debt, and is very dependent on its founder.",
-      "sources": ["Kelly Partners FY2026 results (Quartr)", "Small Caps"],
+      "thesis": "Usually buys 50.1% to 51% of small accounting firms and leaves the partners who run them owning the rest. It aims to earn back what it pays in four to five years. Tens of thousands of target firms across Australia, the US and UK. Small and thinly traded, uses meaningful debt, and is very dependent on its founder.",
+      "sources": ["Kelly Partners FY2026 results (ASX)", "Kelly Partners Form 20-F (SEC)", "Kelly Partners Owners' Manual, August 2026", "Kelly Partners announcements", "Small Caps", "StockWire X"],
       "developments": [
-        { "date": "2026-08", "note": "FY2026 revenue +18% to ~A$159M as US/UK expansion continues; exploring an additional overseas listing." }
+        { "date": "2026-08-12", "note": "Year to June 2026: revenue +18.2% to A$159.2M. Underlying profit for shareholders, before amortisation (NPATA), +18.9% to A$10.8M.", "source": "https://announcements.asx.com.au/asxpdf/20260812/pdf/072nj5ys05s56m.pdf" },
+        { "date": "2026-10-23", "note": "Shareholders voted 99% in favour of leaving the ASX and listing on Nasdaq as KPGH. No new money is being raised. Holders will also get bonus Class B shares with ten votes each.", "source": "https://www.newswire.com/newsroom/en/business-and-professional-services/shareholders-of-kelly-partners-group-holdings-approve-move-to-nasdaq-1240629" },
+        { "date": "2026-11-25", "note": "The US filing shows organic revenue growth of only 2.9% in the year to June 2026, eight acquisitions, and net debt of 1.52 times underlying EBITDA.", "source": "https://www.sec.gov/Archives/edgar/data/2154524/000121390026123880/ea0313555-20fr12ba2_kelly.htm" },
+        { "date": "2026-12-17", "note": "Nasdaq move put back from the end of 2026 to early 2027, while the company answers a third round of SEC comments.", "source": "https://www.listcorp.com/asx/kpg/kelly-partners-group-holdings-limited/news/nasdaq-listing-update-3453204.html" },
+        { "date": "2026-12-22", "note": "New A$150M debt facility from PGIM, with A$110M to be drawn at the start: about A$78M repays Westpac, about A$6M covers costs and about A$26M is kept for growth and any share buy-back.", "source": "https://smallcaps.com.au/article/kelly-partners-secures-150m-pgim-facility-to-refinance-debt-and-fund-acquisitions" },
+        { "date": "2026-12-23", "note": "Every three shares became one. December 24 was the last day to trade the old shares, and normal trading is due back on January 8, 2027. Compare older prices with care.", "source": "https://stockwirex.com/asx-stock-news/industrials/kpg-kelly-partners-share-consolidation-december-2026/" },
+        { "date": "2026-12-23", "note": "Brought back a small quarterly dividend: 1.2423 cents per new share, payable January 27, 2027, or about A$750,000 a year in total.", "source": "https://stockwirex.com/asx-stock-news/industrials/kpg-kelly-partners-base-dividend-reinstatement-december-2026/" }
       ]
     },
     {
@@ -676,11 +683,15 @@
       "rank": 37,
       "handRank": 35,
       "scores": { "deal_machine": 8, "multiple_arbitrage": 8, "one_plus_one": 8, "runway": 7, "capital_allocation": 8, "incentives_decentralization": 8, "cash_quality": 7 },
-      "thesis": "Long ROIIC track record (~20% cited) buying scientific instrument niches; favorite of UK small-cap compounder investors.",
-      "sources": ["X: bizalmanac, HiddenGemsInves, DutchInvestors"],
+      "ceo": "Tim Prestidge (CEO since February 2026; founder David Cicurel is now non-executive Chair)",
+      "thesis": "Buys small makers of scientific instruments, says it pays three to seven times operating profit, and leaves them to run themselves: 25 deals since 2005. Its return on total invested capital was 22.7% in 2023 but fell to 12.9% by June 2026, so the long record is being tested.",
+      "sources": ["Judges Scientific annual reports 2024 and 2025", "Judges Scientific interim report 2026", "Judges Scientific announcements", "X: bizalmanac, HiddenGemsInves, DutchInvestors"],
       "developments": [
-        { "date": "2025", "note": "Geotek integration watched as a test of model scaling." },
-        { "date": "2026-09-23", "note": "H1 2026: revenue £55.7M, down 21%; adjusted pre-tax profit £3.2M, down 75%; order intake down 12%. The company cites US research funding cuts, delays in China and no Geotek expedition. Interim dividend up 10%.", "source": "https://www.lse.co.uk/rns/interim-results-ndgt967bd55rabm.html" }
+        { "date": "2022-05-23", "note": "Bought Geotek for £45M upfront and up to £35M more in an earn-out.", "source": "https://www.lse.co.uk/rns/JDG/acquisition-of-geotek-and-new-banking-facilities-badsy2fd51oxpfo.html?page=5" },
+        { "date": "2026-02-09", "note": "Tim Prestidge, previously business development director, became CEO. Founder David Cicurel moved to non-executive Chair.", "source": "https://www.lse.co.uk/rns/board-succession-hqyxn3mn03n5tp3.html" },
+        { "date": "2026-03-31", "note": "2025 results: revenue +9% to £145.8M, but only 2% organic without the Geotek expedition. Adjusted EPS -3%. Return on total invested capital 17.8%. Wrote off all £2.3M of goodwill on Armfield.", "source": "https://www.lse.co.uk/rns/unaudited-preliminary-results-91r9eaxfl3xnarf.html" },
+        { "date": "2026-09-23", "note": "H1 2026: revenue £55.7M, down 21%; adjusted pre-tax profit £3.2M, down 75%; order intake down 12%. The company cites US research funding cuts, delays in China and no Geotek expedition. Interim dividend up 10%.", "source": "https://www.lse.co.uk/rns/interim-results-ndgt967bd55rabm.html" },
+        { "date": "2026-09-23", "note": "Return on total invested capital fell to 12.9%, from 17.8% at the end of 2025, and gearing rose from 1.5 to 2.1 times. No deals in the half. The next Geotek expedition is not expected before 2028. CFO Brad Ormsby plans to leave within about a year. 2026 profit guidance kept.", "source": "https://www.lse.co.uk/rns/interim-results-ndgt967bd55rabm.html" }
       ]
     },
     {
