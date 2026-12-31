@@ -117,6 +117,7 @@ Tests: `python -m unittest discover tests` (the fetch tests are skipped without 
 
 ## Changelog
 
+- **2026-12-31** — Lowered three scores by one. Judges Scientific: 1+1>2 from 8 to 7 (return on total invested capital fell from 22.7% in 2023 to 12.9% at June 2026). Kelly Partners: incentives from 9 to 8 (it depends heavily on its founder, whose company holds about 28%, not half) and multiple arbitrage from 9 to 8 (no company document confirms the 4-5x purchase price). Ranks follow the new scores.
 - **2026-12-31** — Updated the Judges Scientific and Kelly Partners entries from company reports, exchange announcements, the SEC filing and news reports, with dated source links. Kelly Partners is marked as moving from the ASX to Nasdaq. Scores and ranks are unchanged.
 - **2026-12-31** — Lowered two Fagron scores by one: 1+1>2 from 8 to 7 (North America's margin fell 2.5 points in the first half of 2026, with almost no organic growth) and cash quality from 7 to 6 (free cash flow fell 9.4% in the same half, while net debt rose from 1.2 to 2.1 times adjusted EBITDA). Ranks follow the new score.
 - **2026-12-31** — Updated the Fagron and Lifco entries from company reports, press releases and FDA letters, with dated source links. Scores and ranks are unchanged.
